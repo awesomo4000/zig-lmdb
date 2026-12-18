@@ -42,8 +42,8 @@ mise run test        # debug tests only
 mise run test:cross  # compile executables and tests for ten OS/architecture targets
 ```
 
-Use `mise exec -- zig ...` if mise is not activated in your shell. Zig supplies the C compiler. Python is also pinned in mise for the crash-test
-coordinator and bounded fuzz runner.
+Use `mise exec -- zig ...` if mise is not activated in your shell. Zig supplies the C compiler and runs the crash-test coordinator and bounded fuzz
+runner; no Python installation is required.
 
 The tests cover transactions and rollback, persistence, MVCC snapshots, map growth
 and exhaustion, binary/empty values, named databases, conditional inserts, cursor

@@ -85,7 +85,7 @@ pub fn run(input: []const u8) !void {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
     var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const n = try tmp.dir.realPath(t.io, &path_buf);
+    const n = (try std.fmt.bufPrint(&path_buf, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buf[n] = 0;
     const path = path_buf[0..n :0];
     const options: lmdb.Environment.Options = .{ .max_dbs = 2, .no_tls = true, .no_sync = true, .map_size = 1024 * 1024 };

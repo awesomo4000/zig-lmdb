@@ -23,7 +23,7 @@ jobs:
       - name: Coverage-guided fuzzing
         env:
           RUNS: ${{ github.event_name == 'schedule' && '100000' || '1000' }}
-        run: python tools/run_fuzz.py --runs "$RUNS" --timeout 1800
+        run: zig build fuzz-bounded -- --runs "$RUNS" --timeout 1800
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,9 +1,22 @@
 # Testing the Zig wrapper
 
-`mise install` supplies Zig 0.17.1 and Python 3.13.18. Run `mise run check` for
+`mise install` supplies Zig 0.17.1. Run `mise run check` for
 formatting, builds, all four optimization modes, seeded histories, corpus replay,
 and process-death recovery. Native CI runs on Linux, macOS, and Windows. Fuzzing
 runs on Linux; Zig's coverage-guided runner does not support Windows yet.
+
+All coordinators are Zig programs: crash recovery, bounded fuzzing, and
+cross-compilation. No Python or Bash runtime is required by these tasks.
+`zig build test-tools` exercises child-process exit, readiness, malformed
+checkpoints, timeout termination/reaping, and fuzz-result validation. On Unix,
+it also drives a fake compiler through success, zero-exit failure diagnostics,
+missing reports, nonzero exits, and timeout scenarios. Actual coverage-guided
+fuzzing remains a separate check.
+
+`mise run test:cross` compiles ten targets without running foreign executables.
+To choose targets explicitly, use `zig build test-cross -- aarch64-freebsd`.
+See [native platform validation](docs/native-validation.md) for the SSH host
+matrix, commands, and portability issues found by running the suite on real hosts.
 
 ## Pure controller testing
 
@@ -48,7 +61,7 @@ native test exercises four real reader threads during 1,000 write transactions.
 
 ```sh
 mise run test:fuzz
-mise exec -- python tools/run_fuzz.py --runs 10000 --timeout 600
+mise exec -- zig build fuzz-bounded -- --runs 10000 --timeout 600
 # Interactive/unbounded exploration, stopped manually:
 mise exec -- zig build fuzz --fuzz -j2
 ```
@@ -62,7 +75,7 @@ runs in full, with C safety checks except its existing alignment exemption.
 Coverage percentages include harness/standard-library code and are **not wrapper
 line-coverage percentages**. This configuration does not claim ASan/TSan coverage.
 
-The Python runner enforces a time budget, saves `.zig-cache/fuzz-run.log`, requires
+The Zig runner enforces a time budget, saves `.zig-cache/fuzz-run.log`, requires
 an actual execution report, and treats failure diagnostics as failures even if
 Zig exits zero. A timeout fails the run and kills its process group on Unix.
 Counts can exceed the requested budget slightly because workers run concurrently.
@@ -80,6 +93,10 @@ process time limits. GitHub run IDs seed the histories; failures print exact see
 - Map exhaustion poisons a real write transaction; the test checks failed commit,
   consumed-handle cleanup, discarded bulk counts, and subsequent writer reuse.
 - Reader slots are exhausted, released, and reused.
+- Concurrent-reader tests wait for every reader to start and require reader
+  progress throughout the writer workload. Their 256 MiB map leaves headroom
+  for old pages pinned by readers on hosts with larger pages; exhaustion is tested
+  separately with deliberately small maps.
 - Read-only mutation attempts check LMDB 1.0's explicit `MDB_IS_READONLY` error.
 - Cursor value growth/shrinkage is checked with ordinary and maximum-sized keys.
 - `mise run test:crash` kills a child without cleanup after 0, 1, 16, 63, 127,

@@ -12,8 +12,8 @@ const allocator = std.testing.allocator;
 
 var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
 
-fn open(dir: std.Io.Dir, options: lmdb.Environment.Options) !lmdb.Environment {
-    const path_len = try dir.realPath(std.testing.io, &path_buffer);
+fn open(tmp: std.testing.TmpDir, options: lmdb.Environment.Options) !lmdb.Environment {
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
     return try lmdb.Environment.init(path_buffer[0..path_len :0], options);
 }
@@ -22,7 +22,7 @@ test "basic operations" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
 
     {
@@ -61,7 +61,7 @@ test "multiple named databases" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const env = try open(tmp.dir, .{ .max_dbs = 2 });
+    const env = try open(tmp, .{ .max_dbs = 2 });
     defer env.deinit();
 
     {
@@ -105,13 +105,7 @@ test "compareEntries" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    try tmp.dir.createDir(std.testing.io, "a", .default_dir);
-    try tmp.dir.createDir(std.testing.io, "b", .default_dir);
-
-    var dir_a = try tmp.dir.openDir(std.testing.io, "a", .{});
-    defer dir_a.close(std.testing.io);
-
-    const env_a = try open(dir_a, .{});
+    const env_a = try open(tmp, .{});
     defer env_a.deinit();
 
     {
@@ -125,10 +119,9 @@ test "compareEntries" {
         try txn.commit();
     }
 
-    var dir_b = try tmp.dir.openDir(std.testing.io, "b", .{});
-    defer dir_b.close(std.testing.io);
-
-    const env_b = try open(dir_b, .{});
+    var tmp_b = std.testing.tmpDir(.{});
+    defer tmp_b.cleanup();
+    const env_b = try open(tmp_b, .{});
     defer env_b.deinit();
 
     {
@@ -160,7 +153,7 @@ test "set empty value" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
 
     const txn = try env.transaction(.{ .mode = .ReadWrite });
@@ -179,7 +172,7 @@ test "Environment.stat" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
 
     {
@@ -216,7 +209,7 @@ test "Cursor.deleteCurrentKey()" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
 
     {
@@ -251,7 +244,7 @@ test "Cursor.seek" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
 
     {
@@ -275,7 +268,7 @@ test "parent transactions" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
 
     const parent_txn = try env.transaction(.{ .mode = .ReadWrite });
@@ -311,7 +304,7 @@ test "resize map" {
 
     var map_size: usize = 64 * 4096;
 
-    const env = try open(tmp.dir, .{ .map_size = map_size });
+    const env = try open(tmp, .{ .map_size = map_size });
     defer env.deinit();
 
     var i: u32 = 0;
@@ -350,7 +343,7 @@ test "DUPSORT basic operations" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const env = try open(tmp.dir, .{ .max_dbs = 1 });
+    const env = try open(tmp, .{ .max_dbs = 1 });
     defer env.deinit();
 
     // Insert multiple values per key
@@ -409,7 +402,7 @@ test "DUPSORT countDuplicates" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const env = try open(tmp.dir, .{ .max_dbs = 1 });
+    const env = try open(tmp, .{ .max_dbs = 1 });
     defer env.deinit();
 
     {
@@ -445,7 +438,7 @@ test "DUPSORT goToNextNoDup" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    const env = try open(tmp.dir, .{ .max_dbs = 1 });
+    const env = try open(tmp, .{ .max_dbs = 1 });
     defer env.deinit();
 
     {
@@ -501,7 +494,7 @@ test {
 test "abort rolls back updates and deletes" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
     {
         const txn = try env.transaction(.{ .mode = .ReadWrite });
@@ -526,7 +519,7 @@ test "read only reopen and environment info" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     {
-        const env = try open(tmp.dir, .{ .max_readers = 32 });
+        const env = try open(tmp, .{ .max_readers = 32 });
         defer env.deinit();
         const txn = try env.transaction(.{ .mode = .ReadWrite });
         try txn.set("persist", "value");
@@ -536,7 +529,7 @@ test "read only reopen and environment info" {
         try expectEqual(@as(u32, 32), info.max_readers);
         try expect(info.map_size >= 10 * 1024 * 1024);
     }
-    const env = try open(tmp.dir, .{ .read_only = true });
+    const env = try open(tmp, .{ .read_only = true });
     defer env.deinit();
     try std.testing.expectError(error.MDB_IS_READONLY, env.transaction(.{ .mode = .ReadWrite }));
     const txn = try env.transaction(.{ .mode = .ReadOnly });
@@ -547,7 +540,7 @@ test "read only reopen and environment info" {
 test "conditional inserts and cursor updates" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
     const txn = try env.transaction(.{ .mode = .ReadWrite });
     defer txn.abort();
@@ -568,7 +561,7 @@ test "conditional inserts and cursor updates" {
 test "duplicate reverse navigation and conditional insertion" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const env = try open(tmp.dir, .{ .max_dbs = 1 });
+    const env = try open(tmp, .{ .max_dbs = 1 });
     defer env.deinit();
     const txn = try env.transaction(.{ .mode = .ReadWrite });
     defer txn.abort();
@@ -594,7 +587,7 @@ test "duplicate reverse navigation and conditional insertion" {
 test "bulk batches commit and pending data aborts" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
     {
         var loader = lmdb.BulkLoader.init(env, .{ .batch_size = 2 });
@@ -613,7 +606,7 @@ test "bulk batches commit and pending data aborts" {
 test "sorted loader rejects disorder and recovers from allocation failure" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
     var failing = std.testing.FailingAllocator.init(allocator, .{ .fail_index = 1 });
     var loader = lmdb.BulkLoader.SortedLoader.init(env, failing.allocator(), 2);
@@ -630,7 +623,7 @@ test "sorted loader rejects disorder and recovers from allocation failure" {
 test "deterministic mixed operations match an in memory model" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
     var model: [64]?u32 = @splat(null);
     var prng = std.Random.DefaultPrng.init(0x1ddb);
@@ -674,7 +667,7 @@ test "deterministic mixed operations match an in memory model" {
 test "bulk no overwrite preserves values across batches" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
     var loader = lmdb.BulkLoader.init(env, .{ .batch_size = 2, .no_overwrite = true });
     defer loader.deinit();
@@ -693,7 +686,7 @@ test "bulk no overwrite preserves values across batches" {
 test "sorted loader failed insertion leaves ordering unchanged" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const env = try open(tmp.dir, .{});
+    const env = try open(tmp, .{});
     defer env.deinit();
     var loader = lmdb.BulkLoader.SortedLoader.init(env, allocator, 2);
     defer loader.deinit();
@@ -712,7 +705,7 @@ test "sorted loader failed insertion leaves ordering unchanged" {
 test "named database limits and missing names" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const env = try open(tmp.dir, .{ .max_dbs = 1 });
+    const env = try open(tmp, .{ .max_dbs = 1 });
     defer env.deinit();
     const txn = try env.transaction(.{ .mode = .ReadWrite });
     defer txn.abort();

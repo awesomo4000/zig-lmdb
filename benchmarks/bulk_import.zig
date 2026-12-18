@@ -60,7 +60,7 @@ fn benchmarkBaseline(writer: anytype) !f64 {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path = (path_buffer)[0..try tmp.dir.realPath(support.io, &path_buffer)];
+    const path = (path_buffer)[0..(try std.fmt.bufPrint(&path_buffer, ".zig-cache/bench/{s}", .{tmp.name})).len];
     path_buffer[path.len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{
@@ -101,7 +101,7 @@ fn benchmarkBatched(writer: anytype, batch_size: usize, no_sync: bool, use_appen
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path = (path_buffer)[0..try tmp.dir.realPath(support.io, &path_buffer)];
+    const path = (path_buffer)[0..(try std.fmt.bufPrint(&path_buffer, ".zig-cache/bench/{s}", .{tmp.name})).len];
     path_buffer[path.len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{
@@ -166,7 +166,7 @@ fn benchmarkMaxPerformance(writer: anytype, baseline: f64) !void {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path = (path_buffer)[0..try tmp.dir.realPath(support.io, &path_buffer)];
+    const path = (path_buffer)[0..(try std.fmt.bufPrint(&path_buffer, ".zig-cache/bench/{s}", .{tmp.name})).len];
     path_buffer[path.len] = 0;
 
     // Test different configurations for maximum performance
@@ -188,7 +188,7 @@ fn benchmarkMaxPerformance(writer: anytype, baseline: f64) !void {
         defer tmp2.cleanup();
 
         var pb: [std.Io.Dir.max_path_bytes]u8 = undefined;
-        const p = (pb)[0..try tmp2.dir.realPath(support.io, &pb)];
+        const p = (pb)[0..(try std.fmt.bufPrint(&pb, ".zig-cache/bench/{s}", .{tmp2.name})).len];
         pb[p.len] = 0;
 
         const env = try lmdb.Environment.init(pb[0..p.len :0], .{

@@ -12,7 +12,7 @@ test "empty keys and values" {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
@@ -37,7 +37,7 @@ test "maximum sizes" {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
@@ -72,7 +72,7 @@ test "MVCC read consistency" {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{
@@ -119,7 +119,7 @@ test "database full handling" {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
 
     // Create tiny database
@@ -155,7 +155,7 @@ test "cursor edge cases" {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
@@ -219,7 +219,7 @@ test "binary data with null bytes" {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
@@ -245,7 +245,7 @@ test "append mode violations" {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
@@ -270,7 +270,7 @@ test "multiple named databases" {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{
@@ -303,7 +303,7 @@ test "rapid open close cycles" {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
 
     // Rapidly open and close environment
@@ -339,7 +339,7 @@ test "sorted vs unsorted bulk operations" {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    const path_len = (try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}", .{tmp.sub_path})).len;
     path_buffer[path_len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});

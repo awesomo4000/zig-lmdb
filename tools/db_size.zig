@@ -15,7 +15,7 @@ pub fn main() !void {
     defer tmp.cleanup();
 
     var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path = (path_buffer)[0..try tmp.dir.realPath(support.io, &path_buffer)];
+    const path = (path_buffer)[0..(try std.fmt.bufPrint(&path_buffer, ".zig-cache/bench/{s}", .{tmp.name})).len];
     path_buffer[path.len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{

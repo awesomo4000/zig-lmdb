@@ -29,8 +29,8 @@ pub fn main() !void {
 
 var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
 
-fn open(dir: std.Io.Dir, options: lmdb.Environment.Options) !lmdb.Environment {
-    const path = (path_buffer)[0..try dir.realPath(support.io, &path_buffer)];
+fn open(tmp: support.TempDir, options: lmdb.Environment.Options) !lmdb.Environment {
+    const path = (path_buffer)[0..(try std.fmt.bufPrint(&path_buffer, ".zig-cache/bench/{s}", .{tmp.name})).len];
     path_buffer[path.len] = 0;
     return try lmdb.Environment.init(path_buffer[0..path.len :0], options);
 }
@@ -45,7 +45,7 @@ const Context = struct {
         var tmp = try support.TempDir.create();
         defer tmp.cleanup();
 
-        const env = try open(tmp.dir, options);
+        const env = try open(tmp, options);
         defer env.deinit();
 
         const ctx = Context{ .env = env, .name = name, .size = size, .log = log };

@@ -92,9 +92,60 @@ pub fn build(b: *std.Build) void {
         }),
     });
     crash_worker.root_module.addImport("lmdb", lmdb);
-    const crash = b.addSystemCommand(&.{ "python", "tools/test_crash.py" });
+    const crash_coordinator = b.addExecutable(.{
+        .name = "lmdb-crash-test",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/test_crash.zig"),
+            .target = b.graph.host,
+            .optimize = optimize,
+        }),
+    });
+    const crash = b.addRunArtifact(crash_coordinator);
     crash.addArtifactArg(crash_worker);
     b.step("test-crash", "Kill and reopen disposable database processes").dependOn(&crash.step);
+
+    const fuzz_coordinator = b.addExecutable(.{
+        .name = "lmdb-fuzz-runner",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/run_fuzz.zig"),
+            .target = b.graph.host,
+            .optimize = optimize,
+        }),
+    });
+    const fuzz_run = b.addRunArtifact(fuzz_coordinator);
+    fuzz_run.addArg(b.graph.zig_exe);
+    fuzz_run.addPassthruArgs();
+    b.step("fuzz-bounded", "Run fuzzing with a time budget and checked diagnostics").dependOn(&fuzz_run.step);
+    const tool_tests = b.addTest(.{ .root_module = fuzz_coordinator.root_module });
+    const tool_test_run = b.addRunArtifact(tool_tests);
+    const process_tests = b.addExecutable(.{
+        .name = "lmdb-process-tests",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/test_process.zig"),
+            .target = b.graph.host,
+            .optimize = optimize,
+        }),
+    });
+    const process_test_run = b.addRunArtifact(process_tests);
+    process_test_run.addArtifactArg(fuzz_coordinator);
+    const test_tools = b.step("test-tools", "Test the validation tooling");
+    test_tools.dependOn(&tool_test_run.step);
+    test_tools.dependOn(&process_test_run.step);
+    test_step.dependOn(&tool_test_run.step);
+    test_step.dependOn(&process_test_run.step);
+
+    const cross_coordinator = b.addExecutable(.{
+        .name = "lmdb-cross-test",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/test_cross_compile.zig"),
+            .target = b.graph.host,
+            .optimize = optimize,
+        }),
+    });
+    const cross_run = b.addRunArtifact(cross_coordinator);
+    cross_run.addArg(b.graph.zig_exe);
+    cross_run.addPassthruArgs();
+    b.step("test-cross", "Cross-compile the API tests and executables").dependOn(&cross_run.step);
 
     const support = b.createModule(.{ .root_source_file = b.path("tools/support.zig"), .target = target, .optimize = optimize });
 

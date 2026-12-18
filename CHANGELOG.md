@@ -32,3 +32,9 @@
 - Document the controller integration contract and LMDB 1.0.4 I/O coupling.
 - Retain the direct Zig API and defer state machines for the full interface as a
   stretch goal. Update installation instructions to point to this fork.
+- Replace Python crash/fuzz coordinators and the shell cross-compilation runner
+  with Zig tools; mise now needs only Zig. Add process cleanup and runner tests.
+- Use portable disposable paths instead of directory-handle path resolution in
+  tests and benchmarks, supporting native NetBSD and OpenBSD runs.
+- Synchronize concurrent-reader test startup/progress and allow enough map space
+  for retained reader snapshots on hosts with larger pages.

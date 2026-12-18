@@ -1,6 +1,5 @@
 [tools]
 zig = "0.17.1"
-python = "3.13.18"
 
 [tasks.build]
 description = "Build examples, benchmarks, and tools"
@@ -21,7 +20,7 @@ run = "zig fmt build.zig build.zig.zon src test benchmarks tools"
 run = "zig fmt --check build.zig build.zig.zon src test benchmarks tools"
 
 [tasks."test:cross"]
-run = "bash tools/test_cross_compile.sh"
+run = "zig build test-cross"
 
 [tasks.check]
 depends = ["fmt:check", "build", "test:all", "test:stress", "test:crash", "test:corpus"]
@@ -36,7 +35,7 @@ run = "zig build fuzz --summary all"
 
 [tasks."test:fuzz"]
 description = "Coverage-guided fuzzing with checked diagnostics and a bounded budget"
-run = "python tools/run_fuzz.py"
+run = "zig build fuzz-bounded"
 
 [tasks."test:crash"]
 description = "Kill workers at acknowledged transaction checkpoints and verify recovery"
