@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — 12/18/2026
+## 0.3.0 — 12/18/2026
 
 - Upgrade the minimum Zig version from 0.15.2 to 0.17.1 and pin it in mise.
 - Move LMDB header translation into the build graph and migrate filesystem,

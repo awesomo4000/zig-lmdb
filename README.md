@@ -25,12 +25,11 @@ LMDB `1.0.4` is fetched and compiled from source by Zig; no system LMDB installa
 
 ```
 zig fetch --save=lmdb \
-  https://github.com/awesomo4000/zig-lmdb/archive/refs/heads/main.tar.gz
+  https://github.com/awesomo4000/zig-lmdb/archive/refs/tags/0.3.0.tar.gz
 ```
 
-These updates are currently on `main`, not the older upstream release tags.
-For reproducible application dependencies, replace `refs/heads/main` with the
-desired full commit SHA and commit the generated `build.zig.zon` URL and hash.
+Commit the generated `build.zig.zon` URL and content hash with your application.
+Release tags contain source; Zig builds LMDB as part of your application's build.
 
 ## Development
 
