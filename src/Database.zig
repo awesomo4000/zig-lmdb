@@ -45,7 +45,7 @@ pub fn open(txn: Transaction, name: ?[*:0]const u8, options: Options) !Database 
 }
 
 pub fn get(self: Database, key: []const u8) !?[]const u8 {
-    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @constCast(@ptrCast(key.ptr)) };
+    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @ptrCast(@constCast(key.ptr)) };
     var v: c.MDB_val = .{ .mv_size = 0, .mv_data = null };
 
     switch (c.mdb_get(self.txn.ptr, self.dbi, &k, &v)) {
@@ -57,22 +57,22 @@ pub fn get(self: Database, key: []const u8) !?[]const u8 {
 }
 
 pub fn set(self: Database, key: []const u8, value: []const u8) !void {
-    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @constCast(@ptrCast(key.ptr)) };
-    var v: c.MDB_val = .{ .mv_size = value.len, .mv_data = @constCast(@ptrCast(value.ptr)) };
+    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @ptrCast(@constCast(key.ptr)) };
+    var v: c.MDB_val = .{ .mv_size = value.len, .mv_data = @ptrCast(@constCast(value.ptr)) };
 
     try throw(c.mdb_put(self.txn.ptr, self.dbi, &k, &v, 0));
 }
 
 pub fn append(self: Database, key: []const u8, value: []const u8) !void {
-    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @constCast(@ptrCast(key.ptr)) };
-    var v: c.MDB_val = .{ .mv_size = value.len, .mv_data = @constCast(@ptrCast(value.ptr)) };
+    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @ptrCast(@constCast(key.ptr)) };
+    var v: c.MDB_val = .{ .mv_size = value.len, .mv_data = @ptrCast(@constCast(value.ptr)) };
 
     try throw(c.mdb_put(self.txn.ptr, self.dbi, &k, &v, c.MDB_APPEND));
 }
 
 pub fn setNoOverwrite(self: Database, key: []const u8, value: []const u8) !bool {
-    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @constCast(@ptrCast(key.ptr)) };
-    var v: c.MDB_val = .{ .mv_size = value.len, .mv_data = @constCast(@ptrCast(value.ptr)) };
+    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @ptrCast(@constCast(key.ptr)) };
+    var v: c.MDB_val = .{ .mv_size = value.len, .mv_data = @ptrCast(@constCast(value.ptr)) };
 
     switch (c.mdb_put(self.txn.ptr, self.dbi, &k, &v, c.MDB_NOOVERWRITE)) {
         c.MDB_KEYEXIST => return false,
@@ -84,8 +84,8 @@ pub fn setNoOverwrite(self: Database, key: []const u8, value: []const u8) !bool 
 /// Set key-value pair, but don't add if this exact key-value pair already exists.
 /// For DUPSORT databases only. Returns false if the pair already exists.
 pub fn setNoDupData(self: Database, key: []const u8, value: []const u8) !bool {
-    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @constCast(@ptrCast(key.ptr)) };
-    var v: c.MDB_val = .{ .mv_size = value.len, .mv_data = @constCast(@ptrCast(value.ptr)) };
+    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @ptrCast(@constCast(key.ptr)) };
+    var v: c.MDB_val = .{ .mv_size = value.len, .mv_data = @ptrCast(@constCast(value.ptr)) };
 
     switch (c.mdb_put(self.txn.ptr, self.dbi, &k, &v, c.MDB_NODUPDATA)) {
         c.MDB_KEYEXIST => return false,
@@ -95,7 +95,7 @@ pub fn setNoDupData(self: Database, key: []const u8, value: []const u8) !bool {
 }
 
 pub fn delete(self: Database, key: []const u8) !void {
-    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @constCast(@ptrCast(key.ptr)) };
+    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @ptrCast(@constCast(key.ptr)) };
     try throw(c.mdb_del(self.txn.ptr, self.dbi, &k, null));
 }
 

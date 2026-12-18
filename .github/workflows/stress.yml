@@ -1,0 +1,35 @@
+name: Stress and fuzz
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exercise:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v3
+      - name: Deterministic histories
+        env:
+          STRESS_SEED: ${{ github.run_id }}
+          CASES: ${{ github.event_name == 'schedule' && '10000' || '1000' }}
+        run: zig build stress -Dstress-seed="$STRESS_SEED" -Dstress-cases="$CASES" --summary all
+      - name: Coverage-guided fuzzing
+        env:
+          RUNS: ${{ github.event_name == 'schedule' && '100000' || '1000' }}
+        run: python tools/run_fuzz.py --runs "$RUNS" --timeout 1800
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-diagnostics
+          include-hidden-files: true
+          path: |
+            .zig-cache/fuzz-run.log
+            .zig-cache/v/
+            .zig-cache/tmp/libfuzzer.log

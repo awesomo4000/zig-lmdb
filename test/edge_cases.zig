@@ -11,11 +11,11 @@ test "empty keys and values" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
 
-    const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{});
+    const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
     defer env.deinit();
 
     const txn = try env.transaction(.{ .mode = .ReadWrite });
@@ -36,26 +36,29 @@ test "maximum sizes" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
 
-    const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{});
+    const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
     defer env.deinit();
 
     const txn = try env.transaction(.{ .mode = .ReadWrite });
     defer txn.abort();
 
-    // LMDB max key size is 511 bytes by default
-    const max_key = [_]u8{'K'} ** 511;
-    const huge_key = [_]u8{'K'} ** 512;
-    const big_value = [_]u8{'V'} ** (1024 * 1024); // 1MB value
+    const max_key = try allocator.alloc(u8, env.maxKeySize());
+    defer allocator.free(max_key);
+    @memset(max_key, 'K');
+    const huge_key = try allocator.alloc(u8, env.maxKeySize() + 1);
+    defer allocator.free(huge_key);
+    @memset(huge_key, 'K');
+    const big_value: [(1024 * 1024)]u8 = @splat('V'); // 1MB value
 
     // Max key should work
-    try txn.set(&max_key, "test");
+    try txn.set(max_key, "test");
 
     // Over max key should error
-    try expectError(error.MDB_BAD_VALSIZE, txn.set(&huge_key, "test"));
+    try expectError(error.MDB_BAD_VALSIZE, txn.set(huge_key, "test"));
 
     // Large value should work
     try txn.set("bigval", &big_value);
@@ -68,11 +71,11 @@ test "MVCC read consistency" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
 
-    const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{
+    const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{
         .no_tls = true, // Allow multiple readers in same thread
     });
     defer env.deinit();
@@ -115,12 +118,12 @@ test "database full handling" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
 
     // Create tiny database
-    const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{
+    const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{
         .map_size = 1024 * 1024, // Only 1MB
     });
     defer env.deinit();
@@ -130,7 +133,7 @@ test "database full handling" {
 
     // Try to fill it up
     var key_buf: [8]u8 = undefined;
-    const value = [_]u8{'X'} ** 4096; // 4KB values
+    const value: [4096]u8 = @splat('X'); // 4KB values
 
     var i: u32 = 0;
     while (i < 1000) : (i += 1) {
@@ -151,11 +154,11 @@ test "cursor edge cases" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
 
-    const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{});
+    const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
     defer env.deinit();
 
     // Test empty database cursor
@@ -215,11 +218,11 @@ test "binary data with null bytes" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
 
-    const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{});
+    const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
     defer env.deinit();
 
     const txn = try env.transaction(.{ .mode = .ReadWrite });
@@ -241,11 +244,11 @@ test "append mode violations" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
 
-    const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{});
+    const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
     defer env.deinit();
 
     const txn = try env.transaction(.{ .mode = .ReadWrite });
@@ -266,11 +269,11 @@ test "multiple named databases" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
 
-    const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{
+    const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{
         .max_dbs = 10,
     });
     defer env.deinit();
@@ -299,14 +302,14 @@ test "rapid open close cycles" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
 
     // Rapidly open and close environment
     var i: u32 = 0;
     while (i < 100) : (i += 1) {
-        const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{});
+        const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
 
         const txn = try env.transaction(.{ .mode = .ReadWrite });
         var key_buf: [4]u8 = undefined;
@@ -318,7 +321,7 @@ test "rapid open close cycles" {
     }
 
     // Verify data persisted
-    const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{});
+    const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
     defer env.deinit();
 
     const txn = try env.transaction(.{ .mode = .ReadOnly });
@@ -335,11 +338,11 @@ test "sorted vs unsorted bulk operations" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path_len = try tmp.dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
 
-    const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{});
+    const env = try lmdb.Environment.init(path_buffer[0..path_len :0], .{});
     defer env.deinit();
 
     // Test BulkLoader with unsorted data

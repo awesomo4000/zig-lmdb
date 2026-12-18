@@ -8,15 +8,14 @@ const utils = @import("utils.zig");
 const compare = @import("compare.zig");
 const edge_cases = @import("edge_cases.zig");
 
-var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-var allocator = gpa.allocator();
+const allocator = std.testing.allocator;
 
-var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
 
-fn open(dir: std.fs.Dir, options: lmdb.Environment.Options) !lmdb.Environment {
-    const path = try dir.realpath(".", &path_buffer);
-    path_buffer[path.len] = 0;
-    return try lmdb.Environment.init(path_buffer[0..path.len :0], options);
+fn open(dir: std.Io.Dir, options: lmdb.Environment.Options) !lmdb.Environment {
+    const path_len = try dir.realPath(std.testing.io, &path_buffer);
+    path_buffer[path_len] = 0;
+    return try lmdb.Environment.init(path_buffer[0..path_len :0], options);
 }
 
 test "basic operations" {
@@ -106,11 +105,11 @@ test "compareEntries" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    try tmp.dir.makeDir("a");
-    try tmp.dir.makeDir("b");
+    try tmp.dir.createDir(std.testing.io, "a", .default_dir);
+    try tmp.dir.createDir(std.testing.io, "b", .default_dir);
 
-    var dir_a = try tmp.dir.openDir("a", .{});
-    defer dir_a.close();
+    var dir_a = try tmp.dir.openDir(std.testing.io, "a", .{});
+    defer dir_a.close(std.testing.io);
 
     const env_a = try open(dir_a, .{});
     defer env_a.deinit();
@@ -126,8 +125,8 @@ test "compareEntries" {
         try txn.commit();
     }
 
-    var dir_b = try tmp.dir.openDir("b", .{});
-    defer dir_b.close();
+    var dir_b = try tmp.dir.openDir(std.testing.io, "b", .{});
+    defer dir_b.close(std.testing.io);
 
     const env_b = try open(dir_b, .{});
     defer env_b.deinit();
@@ -339,7 +338,10 @@ fn setEntry(env: lmdb.Environment, i: u32) !void {
     const txn = try env.transaction(.{ .mode = .ReadWrite });
     std.mem.writeInt(u32, &key, i, .big);
     std.crypto.hash.Blake3.hash(&key, &value, .{});
-    try txn.set(&key, &value);
+    txn.set(&key, &value) catch |err| {
+        txn.abort();
+        return err;
+    };
 
     try txn.commit();
 }
@@ -379,7 +381,7 @@ test "DUPSORT basic operations" {
         defer cursor.deinit();
 
         // Seek to key "a" and iterate all values
-        var values: std.ArrayList([]const u8) = .{};
+        var values: std.ArrayList([]const u8) = .empty;
         defer values.deinit(allocator);
 
         var value = try cursor.goToKeyValue("a");
@@ -473,7 +475,7 @@ test "DUPSORT goToNextNoDup" {
         // Start at first entry
         _ = try cursor.goToFirst();
 
-        var keys: std.ArrayList([]const u8) = .{};
+        var keys: std.ArrayList([]const u8) = .empty;
         defer keys.deinit(allocator);
 
         const first = try cursor.getCurrentEntry();
@@ -494,4 +496,227 @@ test "DUPSORT goToNextNoDup" {
 // Run edge case tests
 test {
     _ = edge_cases;
+    _ = @import("failures.zig");
+}
+test "abort rolls back updates and deletes" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try open(tmp.dir, .{});
+    defer env.deinit();
+    {
+        const txn = try env.transaction(.{ .mode = .ReadWrite });
+        try txn.set("keep", "original");
+        try txn.commit();
+    }
+    {
+        const txn = try env.transaction(.{ .mode = .ReadWrite });
+        defer txn.abort();
+        try txn.delete("keep");
+        try txn.set("new", "discard");
+    }
+    const txn = try env.transaction(.{ .mode = .ReadOnly });
+    defer txn.abort();
+    try utils.expectEqualKeys(try txn.get("keep"), "original");
+    try utils.expectEqualKeys(try txn.get("new"), null);
+    try std.testing.expectError(error.MDB_IS_READONLY, txn.set("keep", "forbidden"));
+    try std.testing.expectError(error.MDB_IS_READONLY, txn.delete("keep"));
+}
+
+test "read only reopen and environment info" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    {
+        const env = try open(tmp.dir, .{ .max_readers = 32 });
+        defer env.deinit();
+        const txn = try env.transaction(.{ .mode = .ReadWrite });
+        try txn.set("persist", "value");
+        try txn.commit();
+        try env.sync();
+        const info = try env.info();
+        try expectEqual(@as(u32, 32), info.max_readers);
+        try expect(info.map_size >= 10 * 1024 * 1024);
+    }
+    const env = try open(tmp.dir, .{ .read_only = true });
+    defer env.deinit();
+    try std.testing.expectError(error.MDB_IS_READONLY, env.transaction(.{ .mode = .ReadWrite }));
+    const txn = try env.transaction(.{ .mode = .ReadOnly });
+    defer txn.abort();
+    try utils.expectEqualKeys(try txn.get("persist"), "value");
+}
+
+test "conditional inserts and cursor updates" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try open(tmp.dir, .{});
+    defer env.deinit();
+    const txn = try env.transaction(.{ .mode = .ReadWrite });
+    defer txn.abort();
+    const db = try txn.database(null, .{});
+    try expect(try db.setNoOverwrite("a", "first"));
+    try expect(!try db.setNoOverwrite("a", "second"));
+    try utils.expectEqualKeys(try db.get("a"), "first");
+    try std.testing.expectError(error.MDB_NOTFOUND, db.delete("missing"));
+    const cursor = try db.cursor();
+    defer cursor.deinit();
+    try cursor.goToKey("a");
+    try cursor.setCurrentValue("updated");
+    try utils.expectEqualKeys(try db.get("a"), "updated");
+    try expectEqual(@as(usize, 1), (try db.stat()).entries);
+    try std.testing.expectError(error.MDB_NOTFOUND, cursor.goToKey("missing"));
+}
+
+test "duplicate reverse navigation and conditional insertion" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try open(tmp.dir, .{ .max_dbs = 1 });
+    defer env.deinit();
+    const txn = try env.transaction(.{ .mode = .ReadWrite });
+    defer txn.abort();
+    const db = try txn.database("dup", .{ .create = true, .dup_sort = true, .dup_fixed = true });
+    try expect(try db.setNoDupData("a", "1"));
+    try expect(!try db.setNoDupData("a", "1"));
+    try expect(try db.setNoDupData("a", "2"));
+    try db.set("b", "3");
+    const cursor = try db.cursor();
+    defer cursor.deinit();
+    try utils.expectEqualKeys(try cursor.goToKeyValue("a"), "1");
+    try utils.expectEqualKeys(try cursor.goToLastDup(), "2");
+    try utils.expectEqualKeys(try cursor.goToPrevDup(), "1");
+    try utils.expectEqualKeys(try cursor.goToPrevDup(), null);
+    try utils.expectEqualKeys(try cursor.goToFirstDup(), "1");
+    _ = try cursor.goToLast();
+    const previous = (try cursor.goToPrevNoDup()).?;
+    try expectEqualSlices(u8, "a", previous.key);
+    try expect(try cursor.goToPrevNoDup() == null);
+    try utils.expectEqualKeys(try cursor.goToKeyValue("missing"), null);
+}
+
+test "bulk batches commit and pending data aborts" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try open(tmp.dir, .{});
+    defer env.deinit();
+    {
+        var loader = lmdb.BulkLoader.init(env, .{ .batch_size = 2 });
+        defer loader.deinit();
+        try loader.put("a", "1");
+        try loader.put("b", "2");
+        try loader.put("c", "discard");
+    }
+    const txn = try env.transaction(.{ .mode = .ReadOnly });
+    defer txn.abort();
+    try utils.expectEqualKeys(try txn.get("a"), "1");
+    try utils.expectEqualKeys(try txn.get("b"), "2");
+    try utils.expectEqualKeys(try txn.get("c"), null);
+}
+
+test "sorted loader rejects disorder and recovers from allocation failure" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try open(tmp.dir, .{});
+    defer env.deinit();
+    var failing = std.testing.FailingAllocator.init(allocator, .{ .fail_index = 1 });
+    var loader = lmdb.BulkLoader.SortedLoader.init(env, failing.allocator(), 2);
+    defer loader.deinit();
+    try loader.put("a", "1");
+    try std.testing.expectError(error.KeysNotSorted, loader.put("a", "duplicate"));
+    try std.testing.expectError(error.OutOfMemory, loader.put("b", "2"));
+    failing.fail_index = std.math.maxInt(usize);
+    try loader.put("b", "2");
+    try expectEqual(@as(usize, 2), try loader.finish());
+    try expectEqual(@as(usize, 0), try loader.finish());
+}
+
+test "deterministic mixed operations match an in memory model" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try open(tmp.dir, .{});
+    defer env.deinit();
+    var model: [64]?u32 = @splat(null);
+    var prng = std.Random.DefaultPrng.init(0x1ddb);
+    const random = prng.random();
+    for (0..40) |batch| {
+        var pending = model;
+        const txn = try env.transaction(.{ .mode = .ReadWrite });
+        for (0..50) |_| {
+            const index = random.uintLessThan(u8, 64);
+            const key = [1]u8{index};
+            if (random.boolean()) {
+                const value = random.int(u32);
+                var bytes: [4]u8 = undefined;
+                std.mem.writeInt(u32, &bytes, value, .big);
+                try txn.set(&key, &bytes);
+                pending[index] = value;
+            } else {
+                if (pending[index] != null) try txn.delete(&key) else try std.testing.expectError(error.MDB_NOTFOUND, txn.delete(&key));
+                pending[index] = null;
+            }
+        }
+        if (batch % 3 == 0) txn.abort() else {
+            try txn.commit();
+            model = pending;
+        }
+        const reader = try env.transaction(.{ .mode = .ReadOnly });
+        defer reader.abort();
+        var count: usize = 0;
+        for (model, 0..) |expected, index| {
+            const value = try reader.get(&.{@intCast(index)});
+            if (expected) |v| {
+                count += 1;
+                try expect(value != null);
+                try expectEqual(v, std.mem.readInt(u32, value.?[0..4], .big));
+            } else try expect(value == null);
+        }
+        try expectEqual(count, (try (try reader.database(null, .{})).stat()).entries);
+    }
+}
+
+test "bulk no overwrite preserves values across batches" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try open(tmp.dir, .{});
+    defer env.deinit();
+    var loader = lmdb.BulkLoader.init(env, .{ .batch_size = 2, .no_overwrite = true });
+    defer loader.deinit();
+    try loader.put("a", "original");
+    try loader.put("a", "ignored");
+    try loader.put("b", "second");
+    // The count records accepted put calls, including skipped duplicates.
+    try expectEqual(@as(usize, 3), try loader.finish());
+    try expectEqual(@as(usize, 0), try loader.finish());
+    const txn = try env.transaction(.{ .mode = .ReadOnly });
+    defer txn.abort();
+    try utils.expectEqualKeys(try txn.get("a"), "original");
+    try utils.expectEqualKeys(try txn.get("b"), "second");
+}
+
+test "sorted loader failed insertion leaves ordering unchanged" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try open(tmp.dir, .{});
+    defer env.deinit();
+    var loader = lmdb.BulkLoader.SortedLoader.init(env, allocator, 2);
+    defer loader.deinit();
+    try loader.put("a", "1");
+    const oversized = try allocator.alloc(u8, env.maxKeySize() + 1);
+    defer allocator.free(oversized);
+    @memset(oversized, 'z');
+    try std.testing.expectError(error.MDB_BAD_VALSIZE, loader.put(oversized, "invalid"));
+    try loader.put("b", "2");
+    try expectEqual(@as(usize, 2), try loader.finish());
+    const txn = try env.transaction(.{ .mode = .ReadOnly });
+    defer txn.abort();
+    try utils.expectEqualKeys(try txn.get("b"), "2");
+}
+
+test "named database limits and missing names" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try open(tmp.dir, .{ .max_dbs = 1 });
+    defer env.deinit();
+    const txn = try env.transaction(.{ .mode = .ReadWrite });
+    defer txn.abort();
+    try std.testing.expectError(error.MDB_NOTFOUND, txn.database("absent", .{}));
+    _ = try txn.database("first", .{ .create = true });
+    try std.testing.expectError(error.MDB_DBS_FULL, txn.database("second", .{ .create = true }));
 }

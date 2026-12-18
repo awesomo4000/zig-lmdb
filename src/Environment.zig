@@ -101,3 +101,8 @@ pub fn resize(self: Environment, size: usize) !void {
 pub fn transaction(self: Environment, options: Transaction.Options) !Transaction {
     return try Transaction.init(self, options);
 }
+
+/// Maximum key size for this open environment (depends on page size in LMDB 1.0).
+pub fn maxKeySize(self: Environment) usize {
+    return @intCast(c.mdb_env_get_maxkeysize(self.ptr));
+}

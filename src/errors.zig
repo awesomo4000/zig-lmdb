@@ -34,6 +34,18 @@ pub const Error = error{
     MDB_BAD_VALSIZE,
     MDB_BAD_DBI,
 
+    MDB_PROBLEM,
+    MDB_BAD_CHECKSUM,
+    MDB_CRYPTO_FAIL,
+    MDB_ENV_ENCRYPTION,
+    MDB_TXN_PENDING,
+    MDB_CANT_ROLLBACK,
+    MDB_DBIS_BUSY,
+    MDB_SHORT_WRITE,
+    MDB_ENV_BUSY,
+    MDB_IS_READONLY,
+    MDB_ADDR_BUSY,
+
     MDB_UNKNOWN_ERROR,
 };
 
@@ -101,16 +113,28 @@ pub fn throw(rc: c_int) Error!void {
         // The specified DBI handle was closed/changed unexpectedly
         c.MDB_BAD_DBI => Error.MDB_BAD_DBI,
 
-        @intFromEnum(std.posix.E.INVAL) => Error.INVAL,
-        @intFromEnum(std.posix.E.ACCES) => Error.ACCES,
-        @intFromEnum(std.posix.E.NOMEM) => Error.NOMEM,
-        @intFromEnum(std.posix.E.NOENT) => Error.NOENT,
-        @intFromEnum(std.posix.E.AGAIN) => Error.AGAIN,
-        @intFromEnum(std.posix.E.NOSPC) => Error.NOSPC,
-        @intFromEnum(std.posix.E.BUSY) => Error.BUSY,
-        @intFromEnum(std.posix.E.INTR) => Error.INTR,
-        @intFromEnum(std.posix.E.PIPE) => Error.PIPE,
-        @intFromEnum(std.posix.E.IO) => Error.IO,
+        c.MDB_PROBLEM => Error.MDB_PROBLEM,
+        c.MDB_BAD_CHECKSUM => Error.MDB_BAD_CHECKSUM,
+        c.MDB_CRYPTO_FAIL => Error.MDB_CRYPTO_FAIL,
+        c.MDB_ENV_ENCRYPTION => Error.MDB_ENV_ENCRYPTION,
+        c.MDB_TXN_PENDING => Error.MDB_TXN_PENDING,
+        c.MDB_CANT_ROLLBACK => Error.MDB_CANT_ROLLBACK,
+        c.MDB_DBIS_BUSY => Error.MDB_DBIS_BUSY,
+        c.MDB_SHORT_WRITE => Error.MDB_SHORT_WRITE,
+        c.MDB_ENV_BUSY => Error.MDB_ENV_BUSY,
+        c.MDB_IS_READONLY => Error.MDB_IS_READONLY,
+        c.MDB_ADDR_BUSY => Error.MDB_ADDR_BUSY,
+
+        @backingInt(std.posix.E.INVAL) => Error.INVAL,
+        @backingInt(std.posix.E.ACCES) => Error.ACCES,
+        @backingInt(std.posix.E.NOMEM) => Error.NOMEM,
+        @backingInt(std.posix.E.NOENT) => Error.NOENT,
+        @backingInt(std.posix.E.AGAIN) => Error.AGAIN,
+        @backingInt(std.posix.E.NOSPC) => Error.NOSPC,
+        @backingInt(std.posix.E.BUSY) => Error.BUSY,
+        @backingInt(std.posix.E.INTR) => Error.INTR,
+        @backingInt(std.posix.E.PIPE) => Error.PIPE,
+        @backingInt(std.posix.E.IO) => Error.IO,
 
         else => Error.MDB_UNKNOWN_ERROR,
     };

@@ -2,11 +2,16 @@
 
 Zig bindings for LMDB.
 
-Built and tested with Zig version `0.15.1`.
+Requires Zig `0.17.1`. The project pins Zig through [mise](https://mise.jdx.dev/).
+LMDB `1.0.4` is fetched and compiled from source by Zig; no system LMDB installation is needed.
 
 ## Table of Contents
 
 - [Installation](#installation)
+- [Development](#development)
+- [LMDB 1.0 migration](#lmdb-10-migration)
+- [Sans-I/O integration](#sans-io-integration)
+- [Deeper testing](#deeper-testing)
 - [Usage](#usage)
 - [API](#api)
   - [`Environment`](#environment)
@@ -20,8 +25,72 @@ Built and tested with Zig version `0.15.1`.
 
 ```
 zig fetch --save=lmdb \
-  https://github.com/canvasxyz/zig-lmdb/archive/refs/tags/v0.2.1.tar.gz
+  https://github.com/awesomo4000/zig-lmdb/archive/refs/heads/main.tar.gz
 ```
+
+These updates are currently on `main`, not the older upstream release tags.
+For reproducible application dependencies, replace `refs/heads/main` with the
+desired full commit SHA and commit the generated `build.zig.zon` URL and hash.
+
+## Development
+
+```sh
+mise trust
+mise install
+mise run check       # formatting, all executables, tests in all four optimization modes
+mise run test        # debug tests only
+mise run test:cross  # compile executables and tests for ten OS/architecture targets
+```
+
+Use `mise exec -- zig ...` if mise is not activated in your shell. Zig supplies the C compiler. Python is also pinned in mise for the crash-test
+coordinator and bounded fuzz runner.
+
+The tests cover transactions and rollback, persistence, MVCC snapshots, map growth
+and exhaustion, binary/empty values, named databases, conditional inserts, cursor
+navigation, duplicate values, bulk batching, allocation failure, and a deterministic
+2,000-operation comparison against an in-memory model. Test allocations use Zig's
+leak-checking allocator. CI runs the suite on Linux, macOS, and Windows in `debug`,
+`safe`, `fast`, and `small` modes. Cross-compilation checks compilation only.
+
+`mise run build` also builds the benchmarks and size diagnostic without running
+their large workloads. Run them explicitly with `mise exec -- zig build bench`,
+`bench-bulk`, or `check-size`; the latter two process ten million entries.
+
+## LMDB 1.0 migration
+
+This version uses LMDB **1.0.4**. Its database format is incompatible with 0.9.
+Back up existing environments, stop writers, export with **0.9 `mdb_dump`**, and
+import into a **new directory** with **1.0 `mdb_load`**. Export every named database
+and preserve its flags; verify counts and application records before switching.
+Keep the original environment for rollback. Do not open old files with the new
+library expecting an in-place upgrade. See [upstream migration notes](https://git.openldap.org/openldap/openldap/-/blob/LMDB_1.0.4/libraries/liblmdb/upgrading.doc).
+
+The key-size limit is now dynamic: query `env.maxKeySize()` after opening an
+environment. The wrapper does not yet expose the new encryption, checksum,
+page-size configuration, or two-phase-commit APIs.
+
+## Sans-I/O integration
+
+`BulkState` separates bulk-loading policy from effect execution. It emits begin,
+put, commit, sync, and abort actions; callers report results through `complete`.
+It has no allocation or I/O and is available as the standalone `lmdb_bulk_state`
+module. `BulkLoader` drives it synchronously against LMDB with the existing method
+API. See [the integration contract and LMDB source review](docs/sans-io.md).
+
+The direct `Environment`, `Transaction`, `Database`, and `Cursor` APIs remain
+available; using `BulkState` is optional.
+
+### Stretch goal (deferred)
+
+- [ ] Make all interfaces available as sans-I/O state machines, alongside the
+  direct API. Cover resource lifetimes, effect completion, and deterministic
+  fault-injection testing without restructuring upstream LMDB. This is deferred;
+  the current priority is an up-to-date, thoroughly tested binding for `kb`.
+
+## Deeper testing
+
+See [TESTING.md](TESTING.md) for deterministic history replay, fuzzing budgets,
+crash recovery checks, coverage scope, and remaining limits.
 
 ## Usage
 
@@ -37,11 +106,13 @@ pub fn main() !void {
     defer env.deinit();
 
     const txn = try lmdb.Transaction.init(env, .{ .mode = .ReadWrite });
-    errdefer txn.abort();
+    var committed = false;
+    defer if (!committed) txn.abort();
 
     try txn.set("aaa", "foo");
     try txn.set("bbb", "bar");
 
+    committed = true; // commit consumes the transaction, including on failure
     try txn.commit();
 }
 ```
@@ -56,7 +127,8 @@ pub fn main() !void {
     defer env.deinit();
 
     const txn = try lmdb.Transaction.init(env, .{ .mode = .ReadWrite });
-    errdefer txn.abort();
+    var committed = false;
+    defer if (!committed) txn.abort();
 
     const widgets = try txn.database("widgets", .{ .create = true });
     try widgets.set("aaa", "foo");
@@ -64,6 +136,7 @@ pub fn main() !void {
     const gadgets = try txn.database("gadgets", .{ .create = true });
     try gadgets.set("aaa", "bar");
 
+    committed = true; // commit consumes the transaction, including on failure
     try txn.commit();
 }
 ```
@@ -99,6 +172,7 @@ pub const Environment = struct {
     pub fn sync(self: Environment) !void
     pub fn stat(self: Environment) !Stat
     pub fn info(self: Environment) !Info
+    pub fn maxKeySize(self: Environment) usize
 
     pub fn resize(self: Environment, size: usize) !void // mdb_env_set_mapsize
 };
@@ -123,7 +197,7 @@ pub const Transaction = struct {
     pub fn set(self: Transaction, key: []const u8, value: []const u8) !void
     pub fn delete(self: Transaction, key: []const u8) !void
 
-    pub fn cursor(self: Database) !Cursor
+    pub fn cursor(self: Transaction) !Cursor
     pub fn database(self: Transaction, name: ?[*:0]const u8, options: Database.Options) !Database
 };
 ```
@@ -185,15 +259,17 @@ pub const Cursor = struct {
 };
 ```
 
-> ⚠️ Always close cursors **before** committing or aborting the transaction.
+> Always close cursors **before** committing or aborting the transaction. A commit
+> consumes its transaction even when it returns an error; do not abort it afterward.
+> Returned key/value slices borrow LMDB memory and must not outlive their transaction
+> or a subsequent write that invalidates them. Copy borrowed input before modifying
+> the database. Open named database handles and commit that opening transaction
+> before using them from overlapping transactions.
+> Create the environment directory before calling `Environment.init`.
 
 ## Benchmarks
 
-```
-zig build bench
-```
-
-## Benchmarks
+Run with `mise exec -- zig build bench`.
 
 As recorded on an M3 MacBook Air:
 

@@ -1,0 +1,34 @@
+# Changelog
+
+## Unreleased — 12/18/2026
+
+- Upgrade the minimum Zig version from 0.15.2 to 0.17.1 and pin it in mise.
+- Move LMDB header translation into the build graph and migrate filesystem,
+  timing, allocator, and language APIs to Zig 0.17.1.
+- Add mise tasks for formatting, builds, all optimization modes, and cross-compilation.
+- Add native CI for Linux, macOS, and Windows, plus cross-compilation checks.
+- Expand regression coverage for rollback, persistence, read-only access, cursors,
+  conditional inserts, bulk batches, allocation failures, and model-based operations.
+- Fix sorted-loader key ownership on failed allocation/insertion and transaction
+  ownership after failed bulk commits; fix transaction cleanup in the map-growth test.
+- Build standalone benchmarks with explicit I/O and disposable directories.
+- Include tests, benchmarks, and tools in the Zig package archive.
+
+- Upgrade LMDB to 1.0.4 from the matching official OpenLDAP GitHub mirror. Existing
+  0.9 environments require dump/reload into new directories; document migration.
+- Expose the dynamic maximum key size and test page-size-dependent boundaries.
+- Add seeded model-based histories, coverage-guided fuzzing, raw-input replay,
+  process-kill recovery, native concurrent readers, reader exhaustion, and exhaustive
+  sorted-loader allocation-failure testing, with bounded CI and nightly runs.
+- Fix cursor value resizing corrupting a key borrowed from an LMDB page; preserve
+  the discovered history as a regression corpus entry.
+- Discard aborted bulk-batch counts and avoid partially initialized loader state.
+- Map the LMDB 1.0 error codes explicitly, including read-only transaction errors.
+
+- Extract the allocation-free, sans-I/O BulkState controller and expose it as a
+  standalone Zig module; BulkLoader executes its effects synchronously against LMDB.
+- Add explicit batch abort, effect-failure/retry tests, and 128,000 seeded pure
+  controller requests. Direct loader counters now live under loader.state.
+- Document the controller integration contract and LMDB 1.0.4 I/O coupling.
+- Retain the direct Zig API and defer state machines for the full interface as a
+  stretch goal. Update installation instructions to point to this fork.

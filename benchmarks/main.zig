@@ -1,6 +1,6 @@
 const std = @import("std");
+const support = @import("support");
 const allocator = std.heap.c_allocator;
-const hex = std.fmt.fmtSliceHexLower;
 
 const lmdb = @import("lmdb");
 
@@ -12,8 +12,10 @@ var random = prng.random();
 const ms: f64 = 1_000_000.0;
 
 pub fn main() !void {
+    support.init();
+    defer support.deinit();
     var stdout_buffer: [4096]u8 = undefined;
-    var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
+    var stdout_writer = std.Io.File.stdout().writer(support.io, &stdout_buffer);
     const log = &stdout_writer.interface;
 
     _ = try log.write("## Benchmarks\n\n");
@@ -25,10 +27,10 @@ pub fn main() !void {
     try log.flush();
 }
 
-var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
 
-fn open(dir: std.fs.Dir, options: lmdb.Environment.Options) !lmdb.Environment {
-    const path = try dir.realpath(".", &path_buffer);
+fn open(dir: std.Io.Dir, options: lmdb.Environment.Options) !lmdb.Environment {
+    const path = (path_buffer)[0..try dir.realPath(support.io, &path_buffer)];
     path_buffer[path.len] = 0;
     return try lmdb.Environment.init(path_buffer[0..path.len :0], options);
 }
@@ -40,7 +42,7 @@ const Context = struct {
     log: *std.Io.Writer,
 
     pub fn exec(name: []const u8, size: u32, log: *std.Io.Writer, options: lmdb.Environment.Options) !void {
-        var tmp = std.testing.tmpDir(.{});
+        var tmp = try support.TempDir.create();
         defer tmp.cleanup();
 
         const env = try open(tmp.dir, options);
@@ -94,7 +96,7 @@ const Context = struct {
 
     fn getRandomEntries(ctx: Context, comptime name: []const u8, comptime iterations: u32, comptime batch_size: usize) !void {
         var runtimes: [iterations]f64 = undefined;
-        var timer = try std.time.Timer.start();
+        var timer = support.Timer.start();
 
         var operations: usize = 0;
         for (&runtimes) |*t| {
@@ -124,7 +126,7 @@ const Context = struct {
 
     fn setRandomEntries(ctx: Context, comptime name: []const u8, comptime iterations: u32, comptime batch_size: usize) !void {
         var runtimes: [iterations]f64 = undefined;
-        var timer = try std.time.Timer.start();
+        var timer = support.Timer.start();
 
         var operations: usize = 0;
         for (&runtimes, 0..) |*t, i| {
@@ -163,7 +165,7 @@ const Context = struct {
 
     fn iterateEntries(ctx: Context, comptime iterations: u32) !void {
         var runtimes: [iterations]f64 = undefined;
-        var timer = try std.time.Timer.start();
+        var timer = support.Timer.start();
 
         var operations: usize = 0;
         for (&runtimes) |*t| {

@@ -1,5 +1,4 @@
 const std = @import("std");
-const hex = std.fmt.fmtSliceHexLower;
 
 const c = @import("c.zig");
 const errors = @import("errors.zig");

@@ -1,87 +1,88 @@
 const std = @import("std");
-const c = @import("c.zig");
-const errors = @import("errors.zig");
-const throw = errors.throw;
-
 const Environment = @import("Environment.zig");
 const Transaction = @import("Transaction.zig");
 const Database = @import("Database.zig");
-
+pub const State = @import("bulk_state");
 const BulkLoader = @This();
-
-pub const Options = struct {
-    batch_size: usize = 10000,
-    sorted: bool = false,
-    no_overwrite: bool = false,
-};
+pub const Options = State.Options;
 
 env: Environment,
 options: Options,
+state: State,
 current_txn: ?Transaction = null,
 current_db: ?Database = null,
-count: usize = 0,
-batch_count: usize = 0,
 
 pub fn init(env: Environment, options: Options) BulkLoader {
-    return .{
-        .env = env,
-        .options = options,
-    };
+    return .{ .env = env, .options = options, .state = .init(options) };
 }
 
 pub fn deinit(self: *BulkLoader) void {
-    if (self.current_txn) |txn| {
-        txn.abort();
-        self.current_txn = null;
-        self.current_db = null;
-    }
+    self.abort();
 }
 
-fn ensureTransaction(self: *BulkLoader) !void {
-    if (self.current_txn == null) {
-        self.current_txn = try self.env.transaction(.{ .mode = .ReadWrite });
-        self.current_db = try self.current_txn.?.database(null, .{});
-        self.batch_count = 0;
-    }
+/// Discard the current batch, retaining the count of previously committed batches.
+pub fn abort(self: *BulkLoader) void {
+    _ = self.drive(.abort, "", "") catch unreachable;
 }
 
 pub fn put(self: *BulkLoader, key: []const u8, value: []const u8) !void {
-    try self.ensureTransaction();
-
-    const db = self.current_db.?;
-
-    if (self.options.sorted) {
-        try db.append(key, value);
-    } else if (self.options.no_overwrite) {
-        _ = try db.setNoOverwrite(key, value);
-    } else {
-        try db.set(key, value);
-    }
-
-    self.count += 1;
-    self.batch_count += 1;
-
-    // Commit batch if we've reached the batch size
-    if (self.batch_count >= self.options.batch_size) {
-        try self.flush();
-    }
+    _ = try self.drive(.put, key, value);
 }
 
 pub fn flush(self: *BulkLoader) !void {
-    if (self.current_txn) |txn| {
-        try txn.commit();
-        self.current_txn = null;
-        self.current_db = null;
-        self.batch_count = 0;
-    }
+    _ = try self.drive(.flush, "", "");
 }
 
 pub fn finish(self: *BulkLoader) !usize {
-    try self.flush();
-    try self.env.sync();
-    const total = self.count;
-    self.count = 0;
-    return total;
+    return (try self.drive(.finish, "", "")).?;
+}
+
+fn drive(self: *BulkLoader, request: State.Request, key: []const u8, value: []const u8) !?usize {
+    // Preserve the existing ability to configure options between loader calls.
+    self.state.options = self.options;
+    var action = try self.state.start(request);
+    while (true) {
+        switch (action) {
+            .done => |count| return count,
+            .failed => |err| return err,
+            else => action = try self.state.complete(self.execute(action, key, value)),
+        }
+    }
+}
+
+fn execute(self: *BulkLoader, action: State.Action, key: []const u8, value: []const u8) !void {
+    switch (action) {
+        .begin => {
+            const txn = try self.env.transaction(.{ .mode = .ReadWrite });
+            errdefer txn.abort();
+            const db = try txn.database(null, .{});
+            self.current_txn = txn;
+            self.current_db = db;
+        },
+        .put => |mode| {
+            const db = self.current_db.?;
+            switch (mode) {
+                .set => try db.set(key, value),
+                .append => try db.append(key, value),
+                .no_overwrite => {
+                    _ = try db.setNoOverwrite(key, value);
+                },
+            }
+        },
+        .commit => {
+            const txn = self.current_txn.?;
+            self.current_txn = null;
+            self.current_db = null;
+            try txn.commit();
+        },
+        .sync => try self.env.sync(),
+        .abort => {
+            self.current_txn.?.abort();
+            self.current_txn = null;
+            self.current_db = null;
+        },
+        .done, .failed => unreachable,
+    }
 }
 
 pub const SortedLoader = struct {
@@ -115,14 +116,13 @@ pub const SortedLoader = struct {
             }
         }
 
-        // Store a copy of the key for next comparison
-        if (self.owned_key) |old_key| {
-            self.allocator.free(old_key);
-        }
-        self.owned_key = try self.allocator.dupe(u8, key);
-        self.last_key = self.owned_key;
-
+        // Preserve the previous key if allocation or insertion fails.
+        const owned_key = try self.allocator.dupe(u8, key);
+        errdefer self.allocator.free(owned_key);
         try self.loader.put(key, value);
+        if (self.owned_key) |old_key| self.allocator.free(old_key);
+        self.owned_key = owned_key;
+        self.last_key = owned_key;
     }
 
     pub fn finish(self: *SortedLoader) !usize {

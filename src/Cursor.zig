@@ -1,6 +1,5 @@
 const std = @import("std");
 const assert = std.debug.assert;
-const hex = std.fmt.fmtSliceHexLower;
 
 const c = @import("c.zig");
 const errors = @import("errors.zig");
@@ -52,7 +51,17 @@ pub fn setCurrentValue(self: Cursor, value: []const u8) !void {
     var k: c.MDB_val = undefined;
     try throw(c.mdb_cursor_get(self.ptr, &k, null, c.MDB_GET_CURRENT));
 
-    var v: c.MDB_val = .{ .mv_size = value.len, .mv_data = @constCast(@ptrCast(value.ptr)) };
+    // GET_CURRENT borrows the key from an LMDB page. Resizing the value can
+    // compact that page before put copies the key, so preserve it first.
+    var key_buffer: [512]u8 = undefined;
+    const key_copy = if (k.mv_size <= key_buffer.len)
+        key_buffer[0..k.mv_size]
+    else
+        try std.heap.page_allocator.alloc(u8, k.mv_size);
+    defer if (k.mv_size > key_buffer.len) std.heap.page_allocator.free(key_copy);
+    @memcpy(key_copy, @as([*]const u8, @ptrCast(k.mv_data))[0..k.mv_size]);
+    k.mv_data = key_copy.ptr;
+    var v: c.MDB_val = .{ .mv_size = value.len, .mv_data = @ptrCast(@constCast(value.ptr)) };
     try throw(c.mdb_cursor_put(self.ptr, &k, &v, c.MDB_CURRENT));
 }
 
@@ -107,7 +116,7 @@ pub fn goToFirst(self: Cursor) !?[]const u8 {
 pub fn goToKey(self: Cursor, key: []const u8) !void {
     var k: c.MDB_val = undefined;
     k.mv_size = key.len;
-    k.mv_data = @constCast(@ptrCast(key.ptr));
+    k.mv_data = @ptrCast(@constCast(key.ptr));
 
     try throw(c.mdb_cursor_get(self.ptr, &k, null, c.MDB_SET_KEY));
 }
@@ -115,7 +124,7 @@ pub fn goToKey(self: Cursor, key: []const u8) !void {
 pub fn seek(self: Cursor, key: []const u8) !?[]const u8 {
     var k: c.MDB_val = undefined;
     k.mv_size = key.len;
-    k.mv_data = @constCast(@ptrCast(key.ptr));
+    k.mv_data = @ptrCast(@constCast(key.ptr));
 
     switch (c.mdb_cursor_get(self.ptr, &k, null, c.MDB_SET_RANGE)) {
         c.MDB_NOTFOUND => return null,
@@ -131,7 +140,7 @@ pub fn seek(self: Cursor, key: []const u8) !?[]const u8 {
 
 /// Position at key, return first value. For DUPSORT databases.
 pub fn goToKeyValue(self: Cursor, key: []const u8) !?[]const u8 {
-    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @constCast(@ptrCast(key.ptr)) };
+    var k: c.MDB_val = .{ .mv_size = key.len, .mv_data = @ptrCast(@constCast(key.ptr)) };
     var v: c.MDB_val = undefined;
 
     switch (c.mdb_cursor_get(self.ptr, &k, &v, c.MDB_SET)) {

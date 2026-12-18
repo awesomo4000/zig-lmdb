@@ -1,0 +1,47 @@
+[tools]
+zig = "0.17.1"
+python = "3.13.18"
+
+[tasks.build]
+description = "Build examples, benchmarks, and tools"
+run = "zig build"
+
+[tasks.test]
+description = "Run the test suite with safety checks and leak detection"
+run = "zig build test --test-timeout 3m --summary all"
+
+[tasks."test:all"]
+description = "Test all optimization modes"
+run = ["zig build test -Doptimize=debug --test-timeout 3m --summary all", "zig build test -Doptimize=safe --test-timeout 3m --summary all", "zig build test -Doptimize=fast --test-timeout 3m --summary all", "zig build test -Doptimize=small --test-timeout 3m --summary all"]
+
+[tasks.fmt]
+run = "zig fmt build.zig build.zig.zon src test benchmarks tools"
+
+[tasks."fmt:check"]
+run = "zig fmt --check build.zig build.zig.zon src test benchmarks tools"
+
+[tasks."test:cross"]
+run = "bash tools/test_cross_compile.sh"
+
+[tasks.check]
+depends = ["fmt:check", "build", "test:all", "test:stress", "test:crash", "test:corpus"]
+
+[tasks."test:stress"]
+description = "Replay 64 seeded state-machine histories"
+run = "zig build stress --summary all"
+
+[tasks."test:corpus"]
+description = "Replay the fuzz seed corpus without mutation"
+run = "zig build fuzz --summary all"
+
+[tasks."test:fuzz"]
+description = "Coverage-guided fuzzing with checked diagnostics and a bounded budget"
+run = "python tools/run_fuzz.py"
+
+[tasks."test:crash"]
+description = "Kill workers at acknowledged transaction checkpoints and verify recovery"
+run = "zig build test-crash --summary all"
+
+[tasks."test:state"]
+description = "Pure bulk-controller state transitions and injected failures"
+run = "zig build test-state --test-timeout 3m --summary all"

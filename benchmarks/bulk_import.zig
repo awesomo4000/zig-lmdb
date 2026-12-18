@@ -1,12 +1,15 @@
 const std = @import("std");
+const support = @import("support");
 const lmdb = @import("lmdb");
 
 const ms: f64 = 1_000_000.0;
 const test_size = 10_000_000; // 10 million entries
 
 pub fn main() !void {
+    support.init();
+    defer support.deinit();
     var stdout_buffer: [8192]u8 = undefined;
-    var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
+    var stdout_writer = std.Io.File.stdout().writer(support.io, &stdout_buffer);
     const stdout = &stdout_writer.interface;
 
     try stdout.print("## Bulk Import Benchmarks (10M entries)\n\n", .{});
@@ -53,11 +56,11 @@ pub fn main() !void {
 }
 
 fn benchmarkBaseline(writer: anytype) !f64 {
-    var tmp = std.testing.tmpDir(.{});
+    var tmp = try support.TempDir.create();
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path = (path_buffer)[0..try tmp.dir.realPath(support.io, &path_buffer)];
     path_buffer[path.len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{
@@ -65,7 +68,7 @@ fn benchmarkBaseline(writer: anytype) !f64 {
     });
     defer env.deinit();
 
-    var timer = try std.time.Timer.start();
+    var timer = support.Timer.start();
 
     const txn = try env.transaction(.{ .mode = .ReadWrite });
     errdefer txn.abort();
@@ -88,18 +91,17 @@ fn benchmarkBaseline(writer: anytype) !f64 {
     const elapsed = @as(f64, @floatFromInt(timer.read())) / ms;
     const ops_per_sec = @as(f64, @floatFromInt(test_size)) * 1000.0 / elapsed;
 
-    try writer.print("| {s:<30} | {d:>12.2} | {d:>15.0} | {s:>10} |\n",
-        .{ "Baseline (single txn)", elapsed, ops_per_sec, "1.00x" });
+    try writer.print("| {s:<30} | {d:>12.2} | {d:>15.0} | {s:>10} |\n", .{ "Baseline (single txn)", elapsed, ops_per_sec, "1.00x" });
 
     return elapsed;
 }
 
 fn benchmarkBatched(writer: anytype, batch_size: usize, no_sync: bool, use_append: bool, baseline: f64) !void {
-    var tmp = std.testing.tmpDir(.{});
+    var tmp = try support.TempDir.create();
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path = (path_buffer)[0..try tmp.dir.realPath(support.io, &path_buffer)];
     path_buffer[path.len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{
@@ -108,7 +110,7 @@ fn benchmarkBatched(writer: anytype, batch_size: usize, no_sync: bool, use_appen
     });
     defer env.deinit();
 
-    var timer = try std.time.Timer.start();
+    var timer = support.Timer.start();
 
     var key_buf: [8]u8 = undefined;
     var val_buf: [64]u8 = undefined;
@@ -156,16 +158,15 @@ fn benchmarkBatched(writer: anytype, batch_size: usize, no_sync: bool, use_appen
 
     defer std.heap.page_allocator.free(batch_label);
 
-    try writer.print("| {s:<30} | {d:>12.2} | {d:>15.0} | {d:>9.2}x |\n",
-        .{ batch_label, elapsed, ops_per_sec, speedup });
+    try writer.print("| {s:<30} | {d:>12.2} | {d:>15.0} | {d:>9.2}x |\n", .{ batch_label, elapsed, ops_per_sec, speedup });
 }
 
 fn benchmarkMaxPerformance(writer: anytype, baseline: f64) !void {
-    var tmp = std.testing.tmpDir(.{});
+    var tmp = try support.TempDir.create();
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path = (path_buffer)[0..try tmp.dir.realPath(support.io, &path_buffer)];
     path_buffer[path.len] = 0;
 
     // Test different configurations for maximum performance
@@ -183,11 +184,11 @@ fn benchmarkMaxPerformance(writer: anytype, baseline: f64) !void {
     };
 
     for (configs) |config| {
-        var tmp2 = std.testing.tmpDir(.{});
+        var tmp2 = try support.TempDir.create();
         defer tmp2.cleanup();
 
-        var pb: [std.fs.max_path_bytes]u8 = undefined;
-        const p = try tmp2.dir.realpath(".", &pb);
+        var pb: [std.Io.Dir.max_path_bytes]u8 = undefined;
+        const p = (pb)[0..try tmp2.dir.realPath(support.io, &pb)];
         pb[p.len] = 0;
 
         const env = try lmdb.Environment.init(pb[0..p.len :0], .{
@@ -198,7 +199,7 @@ fn benchmarkMaxPerformance(writer: anytype, baseline: f64) !void {
         });
         defer env.deinit();
 
-        var timer = try std.time.Timer.start();
+        var timer = support.Timer.start();
 
         var key_buf: [8]u8 = undefined;
         var val_buf: [64]u8 = undefined;
@@ -245,7 +246,6 @@ fn benchmarkMaxPerformance(writer: anytype, baseline: f64) !void {
         const ops_per_sec = @as(f64, @floatFromInt(test_size)) * 1000.0 / elapsed;
         const speedup = baseline / elapsed;
 
-        try writer.print("| {s:<30} | {d:>12.2} | {d:>15.0} | {d:>9.2}x |\n",
-            .{ config.name, elapsed, ops_per_sec, speedup });
+        try writer.print("| {s:<30} | {d:>12.2} | {d:>15.0} | {d:>9.2}x |\n", .{ config.name, elapsed, ops_per_sec, speedup });
     }
 }

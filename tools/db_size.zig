@@ -1,18 +1,21 @@
 const std = @import("std");
+const support = @import("support");
 const lmdb = @import("lmdb");
 
 const test_size = 10_000_000; // 10 million entries
 
 pub fn main() !void {
+    support.init();
+    defer support.deinit();
     var stdout_buffer: [4096]u8 = undefined;
-    var stdout_writer = std.fs.File.stdout().writer(&stdout_buffer);
+    var stdout_writer = std.Io.File.stdout().writer(support.io, &stdout_buffer);
     const stdout = &stdout_writer.interface;
 
-    var tmp = std.testing.tmpDir(.{});
+    var tmp = try support.TempDir.create();
     defer tmp.cleanup();
 
-    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try tmp.dir.realpath(".", &path_buffer);
+    var path_buffer: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path = (path_buffer)[0..try tmp.dir.realPath(support.io, &path_buffer)];
     path_buffer[path.len] = 0;
 
     const env = try lmdb.Environment.init(path_buffer[0..path.len :0], .{
@@ -44,10 +47,10 @@ pub fn main() !void {
     try env.sync();
 
     // Check the database file size
-    const data_file = try tmp.dir.openFile("data.mdb", .{});
-    defer data_file.close();
+    const data_file = try tmp.dir.openFile(support.io, "data.mdb", .{});
+    defer data_file.close(support.io);
 
-    const stat = try data_file.stat();
+    const stat = try data_file.stat(support.io);
     const size_mb = @as(f64, @floatFromInt(stat.size)) / (1024.0 * 1024.0);
     const size_gb = size_mb / 1024.0;
 
@@ -55,8 +58,8 @@ pub fn main() !void {
     try stdout.print("Entries: {d:>15}\n", .{test_size});
     try stdout.print("Key size: {d:>14} bytes\n", .{8});
     try stdout.print("Value size: {d:>12} bytes\n", .{64});
-    try stdout.print("Total data: {d:>12} bytes ({d:.1} MB)\n", .{test_size * (8 + 64), @as(f64, @floatFromInt(test_size * (8 + 64))) / (1024.0 * 1024.0)});
-    try stdout.print("\nActual file size: {d:.2} MB ({d:.3} GB)\n", .{size_mb, size_gb});
+    try stdout.print("Total data: {d:>12} bytes ({d:.1} MB)\n", .{ test_size * (8 + 64), @as(f64, @floatFromInt(test_size * (8 + 64))) / (1024.0 * 1024.0) });
+    try stdout.print("\nActual file size: {d:.2} MB ({d:.3} GB)\n", .{ size_mb, size_gb });
     try stdout.print("Overhead: {d:.1}%\n", .{(@as(f64, @floatFromInt(stat.size)) - @as(f64, @floatFromInt(test_size * (8 + 64)))) * 100.0 / @as(f64, @floatFromInt(test_size * (8 + 64)))});
     try stdout.print("Bytes per entry: {d:.1}\n", .{@as(f64, @floatFromInt(stat.size)) / @as(f64, @floatFromInt(test_size))});
 

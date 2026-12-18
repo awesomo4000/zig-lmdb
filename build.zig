@@ -4,19 +4,46 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const target = b.standardTargetOptions(.{});
 
+    // This module has no dependency on LMDB, libc, or the host I/O runtime.
+    const bulk_state = b.addModule("lmdb_bulk_state", .{
+        .root_source_file = b.path("src/BulkState.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const state_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("test/bulk_state.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    state_tests.root_module.addImport("state", bulk_state);
+    const state_runner = b.addRunArtifact(state_tests);
+    b.step("test-state", "Test the sans-I/O controller without LMDB or libc").dependOn(&state_runner.step);
+
     const lmdb = b.addModule("lmdb", .{
         .root_source_file = b.path("src/lib.zig"),
         .target = target,
         .optimize = optimize,
     });
+    lmdb.addImport("bulk_state", bulk_state);
     const lmdb_dep = b.dependency("lmdb", .{});
+
+    const bindings = b.addTranslateC(.{
+        .root_source_file = lmdb_dep.path("libraries/liblmdb/lmdb.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    lmdb.addImport("lmdb_c", bindings.createModule());
 
     lmdb.addIncludePath(lmdb_dep.path("libraries/liblmdb"));
     lmdb.addCSourceFiles(.{
         .root = lmdb_dep.path("libraries/liblmdb"),
         // LMDB has some unaligned memory access that x86 tolerates but is technically UB.
-        // Disable alignment sanitizer for this C code.
-        .flags = &.{"-fno-sanitize=alignment"},
+        // Disable alignment sanitizer for this C code. Zig 0.17.1 does not
+        // provide Clang coverage hooks; keep fuzz coverage on the Zig wrapper
+        // and harness, not LMDB C internals.
+        .flags = &.{ "-fno-sanitize=alignment", "-fno-sanitize-coverage=trace-pc-guard,trace-cmp,inline-8bit-counters,pc-table" },
         .files = &.{ "mdb.c", "midl.c" },
     });
     lmdb.link_libc = true;
@@ -30,9 +57,46 @@ pub fn build(b: *std.Build) void {
         }),
     });
     tests.root_module.addImport("lmdb", lmdb);
+    b.step("test-build", "Compile tests without running them").dependOn(&tests.step);
     const test_runner = b.addRunArtifact(tests);
 
-    b.step("test", "Run LMDB tests").dependOn(&test_runner.step);
+    const test_step = b.step("test", "Run LMDB and sans-I/O controller tests");
+    test_step.dependOn(&test_runner.step);
+    test_step.dependOn(&state_runner.step);
+
+    const stress_options = b.addOptions();
+    stress_options.addOption(?[]const u8, "input", b.option([]const u8, "stress-input", "Replay a raw operation history file (max 1024 bytes)"));
+    stress_options.addOption(u64, "seed", b.option(u64, "stress-seed", "First deterministic history seed") orelse 0);
+    stress_options.addOption(usize, "cases", b.option(usize, "stress-cases", "Number of deterministic histories") orelse 64);
+    inline for (.{ "stress", "fuzz" }) |name| {
+        const suite = b.addTest(.{
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("test/" ++ name ++ ".zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+            .use_llvm = true,
+        });
+        suite.root_module.addImport("lmdb", lmdb);
+        suite.root_module.addOptions("stress_options", stress_options);
+        const run_suite = b.addRunArtifact(suite);
+        b.step(name, "Run " ++ name ++ " histories").dependOn(&run_suite.step);
+    }
+
+    const crash_worker = b.addExecutable(.{
+        .name = "lmdb-crash-worker",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("test/crash_worker.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    crash_worker.root_module.addImport("lmdb", lmdb);
+    const crash = b.addSystemCommand(&.{ "python", "tools/test_crash.py" });
+    crash.addArtifactArg(crash_worker);
+    b.step("test-crash", "Kill and reopen disposable database processes").dependOn(&crash.step);
+
+    const support = b.createModule(.{ .root_source_file = b.path("tools/support.zig"), .target = target, .optimize = optimize });
 
     // Benchmarks
     const bench = b.addExecutable(.{
@@ -45,6 +109,7 @@ pub fn build(b: *std.Build) void {
     });
 
     bench.root_module.addImport("lmdb", lmdb);
+    bench.root_module.addImport("support", support);
 
     // Install to zig-out/bin
     b.installArtifact(bench);
@@ -63,6 +128,7 @@ pub fn build(b: *std.Build) void {
     });
 
     bulk_bench.root_module.addImport("lmdb", lmdb);
+    bulk_bench.root_module.addImport("support", support);
 
     // Install to zig-out/bin
     b.installArtifact(bulk_bench);
@@ -81,6 +147,7 @@ pub fn build(b: *std.Build) void {
     });
 
     size_check.root_module.addImport("lmdb", lmdb);
+    size_check.root_module.addImport("support", support);
 
     // Install to zig-out/bin
     b.installArtifact(size_check);
