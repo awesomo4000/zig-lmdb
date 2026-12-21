@@ -2,7 +2,7 @@
     .name = .lmdb,
     .fingerprint = 0xb2966103a0733ae9,
     .paths = .{ "src", "docs", "test", "benchmarks", "tools", "build.zig", "build.zig.zon", "mise.toml", "README.md", "TESTING.md", "CHANGELOG.md", "LICENSE" },
-    .version = "0.3.0",
+    .version = "0.3.1",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .lmdb = .{

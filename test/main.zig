@@ -18,6 +18,41 @@ fn open(tmp: std.testing.TmpDir, options: lmdb.Environment.Options) !lmdb.Enviro
     return try lmdb.Environment.init(path_buffer[0..path_len :0], options);
 }
 
+test "shared statistics types and named database counts" {
+    comptime {
+        if (lmdb.Stat != lmdb.Environment.Stat or lmdb.Stat != lmdb.Database.Stat)
+            @compileError("Stat compatibility aliases must name the same type");
+    }
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try open(tmp, .{ .max_dbs = 2 });
+    defer env.deinit();
+    {
+        const txn = try env.transaction(.{ .mode = .ReadWrite });
+        var consumed = false;
+        defer if (!consumed) txn.abort();
+        const a = try txn.database("a", .{ .create = true });
+        const b = try txn.database("b", .{ .create = true });
+        try a.set("a", "first");
+        try a.set("b", "second");
+        try a.set("c", "third");
+        try a.set("a", "replacement");
+        try b.set("a", "only");
+        consumed = true;
+        try txn.commit();
+    }
+    const env_stat: lmdb.Stat = try env.stat();
+    try expectEqual(@as(usize, 2), env_stat.entries);
+    const reader = try env.transaction(.{ .mode = .ReadOnly });
+    defer reader.abort();
+    const a_stat: lmdb.Database.Stat = try (try reader.database("a", .{})).stat();
+    const b_stat: lmdb.Environment.Stat = try (try reader.database("b", .{})).stat();
+    try expectEqual(@as(usize, 3), a_stat.entries);
+    try expectEqual(@as(usize, 1), b_stat.entries);
+    try expectEqual(env_stat.psize, a_stat.psize);
+    try expectEqual(env_stat.psize, b_stat.psize);
+}
+
 test "basic operations" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();

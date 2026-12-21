@@ -17,14 +17,7 @@ pub const Options = struct {
     create: bool = false,
 };
 
-pub const Stat = struct {
-    psize: u32,
-    depth: u32,
-    branch_pages: usize,
-    leaf_pages: usize,
-    overflow_pages: usize,
-    entries: usize,
-};
+pub const Stat = @import("Stat.zig");
 
 txn: Transaction,
 dbi: DBI,

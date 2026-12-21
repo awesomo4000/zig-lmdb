@@ -15,8 +15,13 @@ fuzzing remains a separate check.
 
 `mise run test:cross` compiles ten targets without running foreign executables.
 To choose targets explicitly, use `zig build test-cross -- aarch64-freebsd`.
-See [native platform validation](docs/native-validation.md) for the SSH host
-matrix, commands, and portability issues found by running the suite on real hosts.
+See [native platform validation](docs/native-validation.md) for reproducible commands
+and the distinction between native execution and cross-compilation.
+
+`zig build test-bench` checks percentile calculations, lookup results, propagation
+of reader failures, and worker cleanup after an injected partial thread-spawn
+failure. These tests use small disposable databases and also run in
+`zig build test`; they do not run the full performance workload.
 
 ## Pure controller testing
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.1 — 12/21/2026
+
+- Share statistics through `lmdb.Stat`, retaining `Environment.Stat` and
+  `Database.Stat` aliases; test independent named-database counts and overwrites.
+- Adapt upstream latency, throughput, concurrent-reader, and storage benchmarks
+  with configurable datasets and matching optimized harness/LMDB builds.
+- Correct benchmark transaction ownership and borrowed-value lifetimes, propagate
+  reader failures, join workers after partial startup, and validate configuration
+  and the environment-dependent key limit. Add benchmark regression tests.
+- Validate the update natively on Windows x86-64, Linux x86-64/ARM64, and
+  FreeBSD/OpenBSD ARM64, including safe tests, crash recovery, and both benchmark
+  workloads.
+
 ## 0.3.0 — 12/18/2026
 
 - Upgrade the minimum Zig version from 0.15.2 to 0.17.1 and pin it in mise.
